@@ -149,3 +149,29 @@ def test_live_real_store():
     with TestClient(main.app) as c:
         r = c.get("/scrape", params={"domain": "allbirds.com", "limit": 3})
     assert r.status_code == 200, r.text
+
+def test_proxy_secret_missing_header_forbidden(monkeypatch):
+    monkeypatch.setenv("RAPIDAPI_PROXY_SECRET", "test-secret")
+    mock_ok(monkeypatch)
+    r = client.get("/scrape", params={"domain": "shop.example"})
+    assert r.status_code == 403
+
+
+def test_proxy_secret_wrong_header_forbidden(monkeypatch):
+    monkeypatch.setenv("RAPIDAPI_PROXY_SECRET", "test-secret")
+    mock_ok(monkeypatch)
+    r = client.get("/scrape", params={"domain": "shop.example"}, headers={"X-RapidAPI-Proxy-Secret": "wrong"})
+    assert r.status_code == 403
+
+
+def test_proxy_secret_correct_header_ok(monkeypatch):
+    monkeypatch.setenv("RAPIDAPI_PROXY_SECRET", "test-secret")
+    mock_ok(monkeypatch)
+    r = client.get("/scrape", params={"domain": "shop.example"}, headers={"X-RapidAPI-Proxy-Secret": "test-secret"})
+    assert r.status_code == 200
+
+
+def test_health_open_when_proxy_secret_set(monkeypatch):
+    monkeypatch.setenv("RAPIDAPI_PROXY_SECRET", "test-secret")
+    assert client.get("/health").status_code == 200
+

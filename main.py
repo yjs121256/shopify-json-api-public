@@ -1,9 +1,11 @@
 import asyncio
 import ipaddress
+import os
 import socket
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timezone
+from hmac import compare_digest
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -12,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 app = FastAPI(
     title="Shopify Price & Stock JSON API",
     description="Reads the public /products.json feed of Shopify storefronts: prices, compare-at prices, SKUs, availability.",
-    version="1.1.0",
+    version="1.2.0",
 )
 
 MAX_REDIRECTS = 3
@@ -34,6 +36,16 @@ def _rate_limit_key(request: Request) -> str:
     if fwd:
         return "ip:" + fwd.split(",")[-1].strip()  # last hop is the proxy-appended one
     return "ip:" + (request.client.host if request.client else "unknown")
+
+
+def require_rapidapi_proxy(request: Request) -> None:
+    """If RAPIDAPI_PROXY_SECRET is set, reject requests that lack a matching X-RapidAPI-Proxy-Secret."""
+    secret = os.environ.get("RAPIDAPI_PROXY_SECRET") or ""
+    if not secret:
+        return
+    provided = request.headers.get("x-rapidapi-proxy-secret") or ""
+    if not provided or not compare_digest(provided, secret):
+        raise HTTPException(status_code=403, detail="Forbidden")
 
 
 def check_rate_limit(key: str, now: float = None) -> bool:
@@ -151,6 +163,7 @@ async def scrape_shopify(
     domain: str = Query(..., max_length=253, description="Shopify store domain, e.g. allbirds.com"),
     limit: int = Query(50, ge=1, le=250, description="Number of products to fetch (1-250)"),
 ):
+    require_rapidapi_proxy(request)
     if not check_rate_limit(_rate_limit_key(request)):
         raise HTTPException(status_code=429, detail="Rate limit exceeded. Try again later.")
     base_url = normalize_store_url(domain)
